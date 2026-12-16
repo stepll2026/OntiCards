@@ -441,7 +441,13 @@ def ensure_default_user(app):
         default_user.username = 'admin'
         default_user.nickname = '系统管理员'
         default_user.email = None
-        default_user.password = 'MmRlOTkzYWIzMDEzYTkwNWNiMzQyZmJjZTkyYmFiYzI1NDY5NmM3NjI4MWIxYTE5OWY4YzVjMjYzMzZkMzViOA=='  # admin123
+        import os
+        _pwd = os.environ.get('DEFAULT_ADMIN_PASSWORD')
+        if not _pwd:
+            import secrets as _s
+            _pwd = _s.token_hex(32)
+            app.logger.warning('DEFAULT_ADMIN_PASSWORD not set, using random temp password')
+        default_user.password = _pwd
         default_user.password_salt = 'Ib/VWXbd06zU8qJ7ltCQVA=='
         default_user.avatar = None
         default_user.status = 'normal'
