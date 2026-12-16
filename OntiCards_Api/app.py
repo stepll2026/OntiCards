@@ -25,19 +25,9 @@ from core.request_logging import redact_mapping, redact_url
 from extensions import ext_database, ext_migrate, ext_login
 from extensions.ext_database import db
 
-# ===== 修复 Windows 控制台中文乱码问题 =====
-if sys.platform == 'win32':
-    # 1. 设置环境变量
-    os.environ['PYTHONIOENCODING'] = 'utf-8'
-    
-    # 2. 设置控制台代码页为 UTF-8 (65001)
-    try:
-        import ctypes
-        kernel32 = ctypes.windll.kernel32
-        kernel32.SetConsoleCP(65001)
-        kernel32.SetConsoleOutputCP(65001)
-    except Exception:
-        pass
+# ===== Windows console fix extracted to app_utils module =====
+from app_utils import apply_windows_console_fix
+apply_windows_console_fix()
     
     # 3. 包装 sys.stdout 和 sys.stderr，处理编码错误
     class SafeStreamWrapper(io.TextIOWrapper):
