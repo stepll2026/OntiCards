@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 import datetime
-import io
 import os
-import sys
 import time
 import traceback
 import uuid
@@ -26,56 +24,9 @@ from extensions import ext_database, ext_migrate, ext_login
 from extensions.ext_database import db
 
 # ===== 修复 Windows 控制台中文乱码问题 =====
-if sys.platform == 'win32':
-    # 1. 设置环境变量
-    os.environ['PYTHONIOENCODING'] = 'utf-8'
-    
-    # 2. 设置控制台代码页为 UTF-8 (65001)
-    try:
-        import ctypes
-        kernel32 = ctypes.windll.kernel32
-        kernel32.SetConsoleCP(65001)
-        kernel32.SetConsoleOutputCP(65001)
-    except Exception:
-        pass
-    
-    # 3. 包装 sys.stdout 和 sys.stderr，处理编码错误
-    class SafeStreamWrapper(io.TextIOWrapper):
-        """安全的流包装器，自动处理编码问题"""
-        def write(self, text):
-            if isinstance(text, bytes):
-                text = text.decode('utf-8', errors='replace')
-            try:
-                # 尝试直接写入
-                return super().write(text)
-            except UnicodeEncodeError:
-                # 如果失败，尝试使用 GBK 编码（Windows 默认）
-                try:
-                    encoded = text.encode('gbk', errors='replace').decode('gbk', errors='replace')
-                    return super().write(encoded)
-                except Exception:
-                    # 最后的兜底：替换所有无法编码的字符
-                    safe_text = text.encode('ascii', errors='replace').decode('ascii')
-                    return super().write(safe_text)
-    
-    # 4. 替换标准输出流
-    try:
-        if hasattr(sys.stdout, 'buffer'):
-            sys.stdout = SafeStreamWrapper(
-                sys.stdout.buffer,
-                encoding='utf-8',
-                errors='replace',
-                line_buffering=True
-            )
-        if hasattr(sys.stderr, 'buffer'):
-            sys.stderr = SafeStreamWrapper(
-                sys.stderr.buffer,
-                encoding='utf-8',
-                errors='replace',
-                line_buffering=True
-            )
-    except Exception:
-        pass
+from app_utils import apply_windows_console_fix
+
+apply_windows_console_fix()
 
 class DisabledSessionInterface(SecureCookieSessionInterface):
     def save_session(self, *args, **kwargs):
