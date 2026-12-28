@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import uuid
+from functools import lru_cache
 
 # 北京时区（东八区）
 tz_cst = timezone(timedelta(hours=8))
@@ -32,6 +33,13 @@ from controllers.target_inventory.table_relationship_inference import (
     group_relationships_by_table_pair
 )
 from controllers.datasource.datasource_tool import calculate_schema_hash_from_datasource
+
+
+@lru_cache(maxsize=256)
+@staticmethod
+def _schema_hash_cached(datasource_id):
+    from controllers.datasource.datasource_tool import calculate_schema_hash_from_datasource
+    return calculate_schema_hash_from_datasource(datasource_id=datasource_id)
 
 
 class GlobalInventoryService:
@@ -90,7 +98,11 @@ class GlobalInventoryService:
             primary_ds = self.datasources.get(self.primary_datasource_id)
             self.schema_name = getattr(primary_ds, 'schema_name', None) or 'public'
 
-        # 计算schema_hash（改进版：基于真实表结构）
+        # Compute schema_hash with lru_cache
+        if self.is_multi_source:
+            self.schema_hash = _schema_hash_cached(
+                self.primary_datasource_id)
+
         from controllers.datasource.datasource_tool import calculate_schema_hash_from_datasource
 
         if self.is_multi_source:
