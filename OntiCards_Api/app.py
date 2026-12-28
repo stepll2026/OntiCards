@@ -241,91 +241,97 @@ def check_database_has_tables(app):
         app.logger.error(f"检查数据库表时发生未知错误: {e}", exc_info=True)
         return True
 
+def _split_sql_statements(sql_content: str) -> list:
+    """提取原有按行分割逻辑，保留整行内容及既有注释和引号处理。"""
+    # 处理 SQL 内容：移除 # 注释（PostgreSQL 不支持 # 作为注释）
+    lines = sql_content.split('\n')
+    cleaned_lines = []
+    for line in lines:
+        # 如果整行是 # 开头的注释，则跳过
+        stripped = line.strip()
+        if stripped.startswith('#'):
+            # 检查是否是行内注释（# 后面有内容，且不在字符串中）
+            # 简单处理：如果整行以 # 开头，则跳过
+            continue
+        # 移除行尾的 # 注释（简单处理：如果行中包含 # 且不在引号中）
+        # 为了安全，这里只处理整行注释的情况
+        cleaned_lines.append(line)
+
+    sql_content = '\n'.join(cleaned_lines)
+
+    # 使用更简单可靠的方式分割 SQL 语句
+    # 按分号分割，但需要处理多行语句和字符串中的分号
+    statements = []
+    current_statement = []
+
+    # 简单的状态机：跟踪是否在字符串中
+    in_single_quote = False
+    in_double_quote = False
+
+    for line in sql_content.split('\n'):
+        # 检查行中是否有分号（不在字符串中）
+        line_chars = list(line)
+        semicolon_pos = -1
+
+        for i, char in enumerate(line_chars):
+            if char == "'" and (i == 0 or line_chars[i-1] != '\\'):
+                in_single_quote = not in_single_quote
+            elif char == '"' and (i == 0 or line_chars[i-1] != '\\'):
+                in_double_quote = not in_double_quote
+            elif char == ';' and not in_single_quote and not in_double_quote:
+                semicolon_pos = i
+                break
+
+        current_statement.append(line)
+
+        # 如果找到分号且不在字符串中，说明语句结束
+        if semicolon_pos >= 0:
+            statement = '\n'.join(current_statement).strip()
+            if statement:
+                statements.append(statement)
+            current_statement = []
+            # 重置字符串状态（新语句开始）
+            in_single_quote = False
+            in_double_quote = False
+
+    # 处理最后一个语句（可能没有分号结尾）
+    if current_statement:
+        statement = '\n'.join(current_statement).strip()
+        if statement:
+            statements.append(statement)
+
+    # 过滤空语句和纯注释语句
+    filtered_statements = []
+    for stmt in statements:
+        # 移除注释和空行后检查
+        lines = [l for l in stmt.split('\n')
+                if l.strip() and not l.strip().startswith('--')]
+        if lines:
+            filtered_statements.append(stmt)
+    return filtered_statements
+
+
 def execute_init_sql(app):
     """执行 init.sql 脚本"""
     app_path = os.path.dirname(os.path.abspath(__file__))
     init_sql_path = os.path.join(app_path, 'init.sql')
-    
+
     if not os.path.exists(init_sql_path):
         app.logger.warning(f"未找到 init.sql 文件: {init_sql_path}")
         return False
-    
+
     try:
         with open(init_sql_path, 'r', encoding='utf-8') as f:
             sql_content = f.read()
-        
-        # 处理 SQL 内容：移除 # 注释（PostgreSQL 不支持 # 作为注释）
-        lines = sql_content.split('\n')
-        cleaned_lines = []
-        for line in lines:
-            # 如果整行是 # 开头的注释，则跳过
-            stripped = line.strip()
-            if stripped.startswith('#'):
-                # 检查是否是行内注释（# 后面有内容，且不在字符串中）
-                # 简单处理：如果整行以 # 开头，则跳过
-                continue
-            # 移除行尾的 # 注释（简单处理：如果行中包含 # 且不在引号中）
-            # 为了安全，这里只处理整行注释的情况
-            cleaned_lines.append(line)
-        
-        sql_content = '\n'.join(cleaned_lines)
-        
-        # 使用更简单可靠的方式分割 SQL 语句
-        # 按分号分割，但需要处理多行语句和字符串中的分号
-        statements = []
-        current_statement = []
-        
-        # 简单的状态机：跟踪是否在字符串中
-        in_single_quote = False
-        in_double_quote = False
-        
-        for line in sql_content.split('\n'):
-            # 检查行中是否有分号（不在字符串中）
-            line_chars = list(line)
-            semicolon_pos = -1
-            
-            for i, char in enumerate(line_chars):
-                if char == "'" and (i == 0 or line_chars[i-1] != '\\'):
-                    in_single_quote = not in_single_quote
-                elif char == '"' and (i == 0 or line_chars[i-1] != '\\'):
-                    in_double_quote = not in_double_quote
-                elif char == ';' and not in_single_quote and not in_double_quote:
-                    semicolon_pos = i
-                    break
-            
-            current_statement.append(line)
-            
-            # 如果找到分号且不在字符串中，说明语句结束
-            if semicolon_pos >= 0:
-                statement = '\n'.join(current_statement).strip()
-                if statement:
-                    statements.append(statement)
-                current_statement = []
-                # 重置字符串状态（新语句开始）
-                in_single_quote = False
-                in_double_quote = False
-        
-        # 处理最后一个语句（可能没有分号结尾）
-        if current_statement:
-            statement = '\n'.join(current_statement).strip()
-            if statement:
-                statements.append(statement)
-        
-        # 过滤空语句和纯注释语句
-        filtered_statements = []
-        for stmt in statements:
-            # 移除注释和空行后检查
-            lines = [l for l in stmt.split('\n') 
-                    if l.strip() and not l.strip().startswith('--')]
-            if lines:
-                filtered_statements.append(stmt)
-        
+
+        filtered_statements = _split_sql_statements(sql_content)
+
         if not filtered_statements:
             app.logger.warning("init.sql 文件中没有找到可执行的 SQL 语句")
             return False
-        
+
         app.logger.info(f"准备执行 {len(filtered_statements)} 条 SQL 语句")
-        
+
         with app.app_context():
             with db.engine.begin() as conn:
                 for i, statement in enumerate(filtered_statements, 1):
@@ -343,10 +349,10 @@ def execute_init_sql(app):
                         app.logger.error(f"问题语句预览: {preview}...")
                         # 继续执行下一条语句，不中断整个初始化过程
                         continue
-        
+
         app.logger.info("init.sql 脚本执行完成")
         return True
-        
+
     except Exception as e:
         app.logger.error(f"执行 init.sql 脚本时出错: {e}", exc_info=True)
         return False
